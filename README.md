@@ -8,20 +8,28 @@ Authentication logs are easier to investigate when a stream of failures is group
 
 The detector uses a rolling time window of failures per source and emits alerts when the configured threshold is met. The session timeline independently retains recent failures, marks a recovery when a later success is observed and counts the resulting alert records.
 
+### Authentication timeline and recovery
+
+The timeline model groups events by source, keeps a 300-second failure window and annotates a recorded alert when a success follows.
+
 ```mermaid
 flowchart TD
-    A["Authentication log entries"]
-    B["Group failures in rolling windows"]
-    C["Mark session recovery"]
-    D["Defensive alert report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Sample authentication events"] --> B["Group by source and sort timestamps"]
+    B --> C{"Next event for source?"}
+    C -->|No| L["Aggregate source timelines"]
+    C -->|Yes| D["Remove failures outside time window"]
+    D --> E{"Event type"}
+    E -->|Failed login| F["Append failure timestamp"]
+    F --> G{"Failure count reaches threshold?"}
+    G -->|Yes| H["Create alert record"]
+    G -->|No| C
+    H --> C
+    E -->|Successful login| I["Mark latest alert recovered if present"]
+    I --> J["Clear failures"]
+    J --> C
+    E -->|Other| C
+    L --> M["Report alert records and counts"]
 ```
-
-The two branches use the same input. `session_timeline.py` contributes its own findings to the report assembled by `authentication_audit.py`, so the results can be inspected side by side.
 
 ## Getting started
 
