@@ -1,0 +1,68 @@
+[
+  {
+    "id": "baseline",
+    "scenario": {
+      "threshold": 3,
+      "events": [
+        {
+          "event": "login_failed",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        {
+          "event": "login_failed",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:01Z"
+        },
+        {
+          "event": "login_failed",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:02Z"
+        },
+        {
+          "event": "login_success",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:04Z"
+        },
+        {
+          "event": "login_failed",
+          "source": "192.0.2.2",
+          "timestamp": "2026-01-01T00:00:01Z"
+        }
+      ]
+    }
+  },
+  {
+    "id": "repeat",
+    "scenario": {
+      "threshold": 3,
+      "events": [
+        {
+          "event": "login_failed",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        {
+          "event": "login_failed",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:01Z"
+        },
+        {
+          "event": "login_failed",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:02Z"
+        },
+        {
+          "event": "login_success",
+          "source": "192.0.2.1",
+          "timestamp": "2026-01-01T00:00:04Z"
+        },
+        {
+          "event": "login_failed",
+          "source": "192.0.2.2",
+          "timestamp": "2026-01-01T00:00:01Z"
+        }
+      ]
+    }
+  }
+]
