@@ -1,126 +1,182 @@
 # Security Log Analyzer
 
-Detect repeated failed logins in JSON-lines authentication logs using a sliding time window. Runs on synthetic or authorized logs.
+[![Tests](https://github.com/Ykpern/security-event-analysis/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/security-event-analysis/actions/workflows/tests.yml)
 
-## Run
+Authentication logs are easier to investigate when a stream of failures is grouped by source and time. This repository turns synthetic log entries into a small defensive detection report.
 
-```sh
-python event_detector.py sample.jsonl --threshold 3
+## How it works
+
+The detector uses a rolling time window of failures per source and emits alerts when the configured threshold is met. The session timeline independently retains recent failures, marks a recovery when a later success is observed and counts the resulting alert records.
+
+```mermaid
+flowchart TD
+    A["Authentication log entries"]
+    B["Group failures in rolling windows"]
+    C["Mark session recovery"]
+    D["Defensive alert report"]
+    A --> B
+    A --> C
+    B --> D
+    C --> D
+    D --> E["CLI or local HTTP response"]
 ```
 
-## Test
+The two branches use the same input. `session_timeline.py` contributes its own findings to the report assembled by `authentication_audit.py`, so the results can be inspected side by side.
+
+## Getting started
+
+**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
 
 ```sh
-python test_event_detector.py
+git clone https://github.com/Ykpern/security-event-analysis.git
+cd security-event-analysis
 ```
 
-This educational prototype uses Python 3.10+ and the standard library.
-
-## Design and implementation
-
-**Domain:** Defensive event processing
-
-Parse timestamped authentication events, group failed attempts by source and use a deque to retain a rolling time window.
-
-## Data contract and behavior
-
-JSON-lines events have timestamp, event and source fields. Alerts report repeated failures crossing the configured threshold.
-
-## Repository structure
-
-| File | Responsibility |
-|---|---|
-| event_detector.py | Core implementation and application entry point |
-| README.md | Usage and project documentation |
-| test_event_detector.py | Automated functional checks |
-| .github/workflows/tests.yml | GitHub Actions workflow |
-
-## Test coverage
-
-Threshold trigger, below-threshold behavior and zero-width window.
-
-The test suite runs locally without third-party dependencies or production credentials. Continuous integration executes the same project-level test command.
-
-## Engineering trade-offs and next steps
-
-This repository is a self-contained implementation prototype. For a larger or production deployment: Add multi-user correlation, persistent storage, timestamp validation and alert triage.
-
-## Advanced workflow
-
-Correlate authentication logs, enrich repeated-login alerts with per-source statistics, prioritize the alert list, and generate a defensive triage summary.
-
-The advanced workflow loads a structured scenario, executes the domain-specific pipeline, and returns a reproducible JSON report. It can be run independently of the original demonstration.
+Run the complete example without starting a server:
 
 ```sh
 python report_cli.py --input examples/scenario.json --output report.json
-python test_authentication_audit.py
 ```
 
-### Extended structure
-
-| File | Responsibility |
-|---|---|
-| `authentication_audit.py` | Domain-specific workflow and report logic |
-| `report_cli.py` | JSON scenario validation, CLI and atomic report writing |
-| `examples/scenario.json` | Reproducible input fixture |
-| `test_authentication_audit.py` | Functional behavior, direct execution, CLI integration and malformed input tests |
-
-The scenario data is illustrative and can be changed locally. The original and extended test suites run independently in continuous integration.
-
-## Interactive development workbench
-
-Launch the local HTTP service to edit the scenario and view live execution results in a web interface.
-
-    python server.py --port 8000
-
-Open http://127.0.0.1:8000. The interface loads the sample scenario, validates JSON and invokes the domain-specific workflow through the local API. Results can be exported as JSON. The service binds to loopback and is intended for local development.
-
-### Local API
-
-| Method | Endpoint | Response |
-|---|---|---|
-| GET | /api/info | Project metadata |
-| GET | /api/scenario | Example input |
-| POST | /api/run | Workflow execution report |
-
-Integration verification: python test_server.py. The test starts an isolated local HTTP server, loads the frontend and scenario, submits a real workflow request, and checks invalid request handling.
-
-## Modular architecture and engineering analysis
-
-**Per-source authentication timeline and recovery detection.** The domain-specific `session_timeline.py` module operates on the scenario data independently of the original implementation. Its result is included under `engineering_analysis` in every CLI and HTTP report. The analysis is local and uses the synthetic demonstration inputs in `examples/scenario.json`.
-
-| Module | Responsibility |
-|---|---|
-| `event_detector.py` | Core domain algorithms and models |
-| `authentication_audit.py` | Scenario orchestration and combined report |
-| `session_timeline.py` | Per-source authentication timeline and recovery detection |
-| `report_cli.py` | Offline command-line execution |
-| `server.py` | Local HTTP API and web workbench |
-| `client.py` | HTTP client with structured errors and report output |
-| `test_event_detector.py`, `test_authentication_audit.py` | Core and scenario checks |
-| `test_session_timeline.py` | New analysis, report integration and input immutability |
-| `test_server.py`, `test_client.py` | Real local HTTP integration tests |
-
-Run the complete scenario offline:
+For the interactive workbench, start the local service:
 
 ```sh
-python report_cli.py --input examples/scenario.json
+python server.py --port 8000
 ```
 
-Alternatively, start `python server.py --port 8000` in one terminal and run the client in another:
+Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+
+## Input and sample results
+
+`events` contains event kind, source and ISO timestamp; `threshold` sets the demonstration failure count.
+
+| Field | Shape in the fixture |
+| --- | --- |
+| `threshold` | integer |
+| `events` | array (5 items; object) |
+
+The shipped input in `examples/scenario.json` is reproduced below.
+
+```json
+{
+  "threshold": 3,
+  "events": [
+    {
+      "event": "login_failed",
+      "source": "192.0.2.1",
+      "timestamp": "2026-01-01T00:00:00Z"
+    },
+    {
+      "event": "login_failed",
+      "source": "192.0.2.1",
+      "timestamp": "2026-01-01T00:00:01Z"
+    },
+    {
+      "event": "login_failed",
+      "source": "192.0.2.1",
+      "timestamp": "2026-01-01T00:00:02Z"
+    },
+    {
+      "event": "login_success",
+      "source": "192.0.2.1",
+      "timestamp": "2026-01-01T00:00:04Z"
+    },
+    {
+      "event": "login_failed",
+      "source": "192.0.2.2",
+      "timestamp": "2026-01-01T00:00:01Z"
+    }
+  ]
+}
+```
+
+### What to look for in the report
+
+The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+
+| Result field | Meaning | Sample result |
+| --- | --- | --- |
+| `alert_sources` | Sources identified by the core detector | `1` |
+| `failure_counts` | Aggregated failures | `{"192.0.2.1": 3, "192.0.2.2": 1}` |
+| `engineering_analysis.alert_count` | Alerts from the timeline model | `1` |
+
+The `engineering_analysis` section comes from `session_timeline.py`. It uses the assumptions described in the implementation notes above.
+
+### Experiment
+
+Add a successful login after several sample failures and observe how the separate timeline represents recovery.
+
+## Repository map
+
+| File or directory | Responsibility |
+| --- | --- |
+| [`event_detector.py`](event_detector.py) | Group failures in rolling windows. |
+| [`authentication_audit.py`](authentication_audit.py) | Parse the current scenario and assemble the primary and independent reports. |
+| [`session_timeline.py`](session_timeline.py) | Mark session recovery. |
+| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
+| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
+| `server.py` | Loopback HTTP API and static workbench assets. |
+| `client.py` | Local HTTP client with JSON responses and structured errors. |
+| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
+| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
+| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
+| `.github/workflows/tests.yml` | CI commands for the repository. |
+
+## Local API and batch execution
+
+The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
 ```
 
-Run all tests with `python -m unittest discover` and the individual scripts listed in CI (the original assertion-based checks also run as standalone scripts).
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/info` | Project title and request-size metadata. |
+| `GET` | `/api/scenario` | Complete sample scenario. |
+| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
+| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
 
-## Concurrent scenario batches
+Example of an equivalent request in PowerShell (with the server running):
 
-`batch_runner.py` executes a bounded batch of up to 16 scenarios with up to four workers. Results retain input order, each successful scenario has a canonical SHA-256 input fingerprint, and an invalid entry does not abort unrelated entries. Example:
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+Run several scenarios locally without HTTP:
 
 ```sh
 python batch_runner.py examples/batch.json --workers 2
 ```
 
-The local HTTP API also accepts `POST /api/batch` with `{"items": [...], "workers": 2}`. Each item has an `id` and a `scenario` object. The client exposes `ScenarioClient.batch(items, workers)`; `test_batch_runner.py` verifies both local execution and live HTTP transport. Inputs and reports are not persisted unless an output is explicitly requested.
+Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+
+## Tests
+
+Core checks: Threshold trigger, below-threshold behavior and zero-width window.
+
+The scenario and `session_timeline.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
+
+A regression check from [`test_session_timeline.py`](test_session_timeline.py) pins the following sample expectations (excerpt):
+
+```python
+self.assertEqual(report['alert_count'], 1)
+self.assertTrue(report['sources'][0]['alerts'][0]['recovered'])
+```
+
+Run the same standalone test scripts configured in GitHub Actions:
+
+```sh
+python test_event_detector.py
+python test_authentication_audit.py
+python test_server.py
+python test_session_timeline.py
+python test_client.py
+python test_batch_runner.py
+```
+
+## Scope and trade-offs
+
+Rules are illustrative, not a complete intrusion detection system. Alert labels are evidence for review, not a conclusion that a real attack occurred.
+
+A natural next step would be to add multi-user correlation, persistent storage, timestamp validation and alert triage.
