@@ -1,69 +1,22 @@
 # Security Log Analyzer
 
-[![Tests](https://github.com/Ykpern/security-event-analysis/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/security-event-analysis/actions/workflows/tests.yml)
-
 Authentication logs are easier to investigate when a stream of failures is grouped by source and time. This repository turns synthetic log entries into a small defensive detection report.
 
-## How it works
+[![Tests](https://github.com/Ykpern/security-event-analysis/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/security-event-analysis/actions/workflows/tests.yml)
 
-The detector uses a rolling time window of failures per source and emits alerts when the configured threshold is met. The session timeline independently retains recent failures, marks a recovery when a later success is observed and counts the resulting alert records.
+## One alert followed by recovery
 
-### Authentication timeline and recovery
+The synthetic authentication log has three failures from one source, followed by a successful login. A second source has one failure. The detector reports one alerting source; the session analysis records recovery rather than treating every later record as a new incident.
 
-The timeline model groups events by source, keeps a 300-second failure window and annotates a recorded alert when a success follows.
-
-```mermaid
-flowchart TD
-    A["Sample authentication events"] --> B["Group by source and sort timestamps"]
-    B --> C{"Next event for source?"}
-    C -->|No| L["Aggregate source timelines"]
-    C -->|Yes| D["Remove failures outside time window"]
-    D --> E{"Event type"}
-    E -->|Failed login| F["Append failure timestamp"]
-    F --> G{"Failure count reaches threshold?"}
-    G -->|Yes| H["Create alert record"]
-    G -->|No| C
-    H --> C
-    E -->|Successful login| I["Mark latest alert recovered if present"]
-    I --> J["Clear failures"]
-    J --> C
-    E -->|Other| C
-    L --> M["Report alert records and counts"]
-```
-
-## Getting started
-
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
-
-```sh
-git clone https://github.com/Ykpern/security-event-analysis.git
-cd security-event-analysis
-```
-
-Run the complete example without starting a server:
-
-```sh
-python report_cli.py --input examples/scenario.json --output report.json
-```
-
-For the interactive workbench, start the local service:
-
-```sh
-python server.py --port 8000
-```
-
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
-
-## Input and sample results
+| Evidence in report | Observed value |
+| --- | --- |
+| Sources identified by the core detector (`alert_sources`) | `1` |
+| Aggregated failures (`failure_counts`) | `{"192.0.2.1": 3, "192.0.2.2": 1}` |
+| Alerts from the timeline model (`engineering_analysis.alert_count`) | `1` |
 
 `events` contains event kind, source and ISO timestamp; `threshold` sets the demonstration failure count.
 
-| Field | Shape in the fixture |
-| --- | --- |
-| `threshold` | integer |
-| `events` | array (5 items; object) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
+Input from [`examples/scenario.json`](examples/scenario.json):
 
 ```json
 {
@@ -98,81 +51,73 @@ The shipped input in `examples/scenario.json` is reproduced below.
 }
 ```
 
-### What to look for in the report
+## Per-source state and time windows
 
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+The detector uses a rolling time window of failures per source and emits alerts when the configured threshold is met. The session timeline independently retains recent failures, marks a recovery when a later success is observed and counts the resulting alert records.
 
-| Result field | Meaning | Sample result |
+A count across the entire log would conflate unrelated sources. The rolling-window approach retains only relevant failures and treats recovery as later evidence, not proof that a system was compromised.
+
+### Authentication timeline and recovery
+
+The timeline model groups events by source, keeps a 300-second failure window and annotates a recorded alert when a success follows.
+
+```mermaid
+flowchart TD
+    A["Sample authentication events"] --> B["Group by source and sort timestamps"]
+    B --> C{"Next event for source?"}
+    C -->|No| L["Aggregate source timelines"]
+    C -->|Yes| D["Remove failures outside time window"]
+    D --> E{"Event type"}
+    E -->|Failed login| F["Append failure timestamp"]
+    F --> G{"Failure count reaches threshold?"}
+    G -->|Yes| H["Create alert record"]
+    G -->|No| C
+    H --> C
+    E -->|Successful login| I["Mark latest alert recovered if present"]
+    I --> J["Clear failures"]
+    J --> C
+    E -->|Other| C
+    L --> M["Report alert records and counts"]
+```
+
+### Source paths
+
+| Module | Responsibility | Code entry points |
 | --- | --- | --- |
-| `alert_sources` | Sources identified by the core detector | `1` |
-| `failure_counts` | Aggregated failures | `{"192.0.2.1": 3, "192.0.2.2": 1}` |
-| `engineering_analysis.alert_count` | Alerts from the timeline model | `1` |
+| [`event_detector.py`](event_detector.py) | Group failures in rolling windows | `detect` |
+| [`authentication_audit.py`](authentication_audit.py) | Defensive alert report (scenario orchestration) | `base_run`, `run` |
+| [`session_timeline.py`](session_timeline.py) | Mark session recovery | `analyze` |
 
-The `engineering_analysis` section comes from `session_timeline.py`. It uses the assumptions described in the implementation notes above.
+## Boundaries of the checks
 
-### Experiment
+Rules are illustrative, not a complete intrusion detection system. Alert labels are evidence for review, not a conclusion that a real attack occurred.
 
-Add a successful login after several sample failures and observe how the separate timeline represents recovery.
+Further work: Add multi-user correlation, persistent storage, timestamp validation and alert triage.
 
-## Repository map
+## Reproduce this review
 
-| File or directory | Responsibility |
-| --- | --- |
-| [`event_detector.py`](event_detector.py) | Group failures in rolling windows. |
-| [`authentication_audit.py`](authentication_audit.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`session_timeline.py`](session_timeline.py) | Mark session recovery. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
-
-## Local API and batch execution
-
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
+**Runtime:** Python 3.12; no external Python packages required.
 
 ```sh
-python client.py --port 8000 --input examples/scenario.json --output report.json
+git clone https://github.com/Ykpern/security-event-analysis.git
+cd security-event-analysis
+python report_cli.py --input examples/scenario.json --output report.json
 ```
 
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
+The report prints to stdout; `--output` also saves JSON.
 
-Example of an equivalent request in PowerShell (with the server running):
+## Verification and regression cases
 
-```powershell
-curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
-```
-
-Run several scenarios locally without HTTP:
-
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
-
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
-
-Core checks: Threshold trigger, below-threshold behavior and zero-width window.
-
-The scenario and `session_timeline.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_session_timeline.py`](test_session_timeline.py) pins the following sample expectations (excerpt):
+[`test_session_timeline.py`](test_session_timeline.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['alert_count'], 1)
 self.assertTrue(report['sources'][0]['alerts'][0]['recovered'])
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Core checks: Threshold trigger, below-threshold behavior and zero-width window.
+
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_event_detector.py
@@ -183,8 +128,38 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+## Change a validation case
 
-Rules are illustrative, not a complete intrusion detection system. Alert labels are evidence for review, not a conclusion that a real attack occurred.
+Add a successful login after several sample failures and observe how the separate timeline represents recovery.
 
-A natural next step would be to add multi-user correlation, persistent storage, timestamp validation and alert triage.
+<details>
+<summary>Inspect a scenario locally — optional local interfaces</summary>
+
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
+
+```sh
+python server.py --port 8000
+```
+
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
+
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
+
+```sh
+python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
+```
+
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
+
+Raw HTTP request in PowerShell:
+
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+These interfaces bind to loopback for local experimentation.
+
+</details>
